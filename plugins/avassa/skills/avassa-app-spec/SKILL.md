@@ -10,7 +10,7 @@ Produce correct, deployable Avassa YAML: an **application**, its **application-d
 ## Workflow
 
 1. **Gather requirements** (ask only for what's missing and can't be defaulted):
-   - Images (with tags), how containers group into services (containers that must run together / share localhost = same service).
+   - Images (with tags) and where they live: built and pushed by the user, or public on Docker Hub (see Image references). Also how containers group into services (containers that must run together / share localhost = same service).
    - Ports to expose on the site network (→ ingress), outbound internet needs.
    - Config files, env vars, persistent data.
    - Secrets: which values, consumed as env var or file, per-site or global, TLS certs needed?
@@ -255,7 +255,7 @@ services:
           size: 1 GB
     containers:
       - name: server
-        image: registry.example.com/myorg/server:1.4.2
+        image: /myorg/server:1.4.2   # user-built image; see Image references
         env:
           DB_USER: ${DB_USER}
           LOG_LEVEL: ${LOG_LEVEL}
@@ -307,6 +307,23 @@ services:
 ```
 
 Other service fields: `init-containers` (same shape as containers), `share-pid-namespace`, `delayed-shutdown`, `site-dns-records`, `vm`. Container extras: `devices`, `gpu`, `security`, `additional-capabilities`, `approle`, `user-namespace`, `shm-size`, `shutdown-timeout`.
+
+### Image references
+
+Write every `image` (in `containers`, `init-containers` and anywhere else an image is named) in one of two forms:
+
+- **Images the user builds and pushes themselves:** drop the registry host and keep the leading `/`. An image pushed as `registry.example.com/myorg/server:1.4.2` is referenced as:
+  ```yaml
+  image: /myorg/server:1.4.2
+  ```
+- **Images from Docker Hub:** always use the full `registry-1.docker.io/` prefix. Official images live under `library/`:
+  ```yaml
+  image: registry-1.docker.io/library/nginx:1.27.2     # official image (docker pull nginx:1.27.2)
+  image: registry-1.docker.io/grafana/grafana:11.3.0   # user/org image (docker pull grafana/grafana:11.3.0)
+  ```
+  Never use short names (`nginx:1.27.2`) or `docker.io/...`.
+
+Always give an explicit tag. Variables are not expanded in `image`.
 
 ### Variables
 
@@ -363,6 +380,7 @@ Operations: `supctl do application-deployments myapp pause|resume|redeploy|canar
 - [ ] `config-map` uses `items:`. Vault volumes use `vault-secret:`.
 - [ ] Before production: no application `version`, and deployment `application-version: "*"`. For production: a quoted `version`, and `application-version` pinned to it.
 - [ ] `port-ranges` is a quoted string. Images have explicit tags.
+- [ ] Image references: the user's own images as `/<repo>:<tag>` (leading `/`, no registry host), Docker Hub images as `registry-1.docker.io/<repo>:<tag>` (official ones under `library/`).
 - [ ] Outbound access is granted if the app calls out. Ingress exists if it must be reached from the site LAN.
 - [ ] No real secret values in committed files.
 - [ ] Idempotent: all documents use `x-operation: replace`, contain no per-run values (dates, random values, shell substitution), no read-only fields, and re-applying unchanged files changes nothing (see Idempotency).
