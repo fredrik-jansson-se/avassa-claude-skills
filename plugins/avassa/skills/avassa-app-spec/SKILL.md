@@ -5,7 +5,7 @@ description: Write deployable Avassa YAML in supctl patch format (x-path/x-opera
 
 # Avassa application specifications + Strongbox
 
-Produce correct, deployable Avassa YAML: an **application**, its **application-deployment**, and the **Strongbox vaults/secrets** (and optionally a TLS CA) it depends on. Sources: https://docs.avassa.io and https://avassa-api.redoc.ly (tags `Applications`, `Application-Deployments`, `Vault`).
+Produce correct, deployable Avassa YAML: an **application** and the **Strongbox vaults/secrets** (and optionally a TLS CA) it depends on, plus an **application-deployment** only when the user asks for one (see Application deployments: only on request). Sources: https://docs.avassa.io and https://avassa-api.redoc.ly (tags `Applications`, `Application-Deployments`, `Vault`).
 
 ## Workflow
 
@@ -14,14 +14,14 @@ Produce correct, deployable Avassa YAML: an **application**, its **application-d
    - Ports to expose on the site network (→ ingress), outbound internet needs.
    - Config files, env vars, persistent data.
    - Secrets: which values, consumed as env var or file, per-site or global, TLS certs needed?
-   - Target sites (labels) and rollout style (all at once, rolling, canary).
+   - Only if the user asked for a deployment: target sites (labels) and rollout style (all at once, rolling, canary).
 2. **Verify the schema if possible.** If the `supd` MCP tools are available (`get_model`, `search_model`, `get_docs`, `read_doc`), use `get_model ["config","applications",...]` / `["config","strongbox","vaults",...]` to confirm field names before writing anything unusual. Otherwise rely on the reference below and the redoc API docs.
 3. **Write the payloads** in `supctl patch` format (see below), using one of two output layouts:
 
    **Single file (default).** All payloads go in one multi-document YAML file, in dependency order, each document starting with `---`:
    ```
    <app>/
-     <app>.yaml     # CA, vault, secrets, application, deployment, in that order
+     <app>.yaml     # CA, vault, secrets, application (+ deployment if requested), in that order
      README.md      # how to apply (supctl patch < <app>.yaml) and test
    ```
 
@@ -33,13 +33,21 @@ Produce correct, deployable Avassa YAML: an **application**, its **application-d
      03-cert-secret.yaml         # optional auto-cert secret
      04-credentials-secret.yaml  # secret(s) in that vault
      05-app.yaml                 # application
-     06-deployment.yaml          # application-deployment
+     06-deployment.yaml          # application-deployment (only if requested)
      README.md                   # how to apply (supctl patch commands) and test
    ```
    Drop the files that aren't needed and renumber so the numbers stay contiguous.
 
    The user can switch layouts at any time ("split it up", "merge into one file"). Convert the existing output rather than regenerating it, and keep the content identical. The payloads are the same in both layouts; only the file boundaries change.
 4. **Run the checklist** at the end before handing over.
+
+## Application deployments: only on request
+
+Don't write an `application-deployment` payload unless the user specifically asks for one (e.g. "deploy it to the edge sites", "include the deployment", "write the application deployment", "roll it out to site X"). A request to write, package or configure an app, or to write its spec, is not a request for a deployment. Without one, deliver the CA, vault, secrets and application only, and mention in one line that a deployment can be added on request.
+
+When no deployment is written:
+- The vault's (and CA's) `distribute` still needs a target. Use `deployments: [<app>]`, assuming the deployment will later be named after the application, and say so in the README. Use `sites: [...]` or `to: all` instead if the user named sites or asked for that.
+- Leave out deployment-only fields and steps: `application-version`, placement, rollout, and the `supctl show application-deployments` check.
 
 Never put real secret values into files that may be committed. Use obvious placeholders (`CHANGE_ME`) and say so.
 
@@ -111,7 +119,7 @@ When editing existing output, keep it idempotent: the edit should be the only di
 
 ## Apply order (dependencies)
 
-CA → vault → secrets → application → application-deployment. In the single-file layout this is the order of the documents in the file. In the per-file layout, the numbered file names encode it.
+CA → vault → secrets → application → application-deployment (if requested). In the single-file layout this is the order of the documents in the file. In the per-file layout, the numbered file names encode it.
 
 Single file:
 ```sh
@@ -125,10 +133,10 @@ supctl patch < 02-vault.yaml
 supctl patch < 03-cert-secret.yaml
 supctl patch < 04-credentials-secret.yaml
 supctl patch < 05-app.yaml
-supctl patch < 06-deployment.yaml
+supctl patch < 06-deployment.yaml   # only if a deployment was requested
 # or: for f in [0-9][0-9]-*.yaml; do supctl patch < "$f"; done
 ```
-To update, edit the file and run `supctl patch < file` again. Re-applying the single file re-sends every payload; that is harmless with `replace`. Once the app is versioned for production, bump `version` only when the application itself changed. Check with `supctl show applications myapp` (look for `image-status: present`) and `supctl show application-deployments myapp`. Export an auto-generated CA cert with `supctl -j show strongbox tls ca myapp | jq -r '."ca-cert"' > ca-cert.pem`.
+To update, edit the file and run `supctl patch < file` again. Re-applying the single file re-sends every payload; that is harmless with `replace`. Once the app is versioned for production, bump `version` only when the application itself changed. Check with `supctl show applications myapp` (look for `image-status: present`) and, if a deployment was written, `supctl show application-deployments myapp`. Export an auto-generated CA cert with `supctl -j show strongbox tls ca myapp | jq -r '."ca-cert"' > ca-cert.pem`.
 
 The same payloads can also be pasted into the Control Tower UI, or sent to the REST API at the `x-path` (PUT for `replace`, POST to the parent collection for `create`); drop the `x-*` keys when doing that.
 
@@ -339,17 +347,18 @@ One vault per site (`config-<site>`, each `distribute.sites: [<site>]`), referen
 
 ### Versioning
 
-**Default (development): no `version`.** Leave `version` out of the application spec and use `application-version: "*"` in the deployment. Every edit then rolls out as soon as it is applied, with no version strings to keep bumping.
+**Default (development): no `version`.** Leave `version` out of the application spec and, if a deployment is written, use `application-version: "*"` in it. Every edit then rolls out as soon as it is applied, with no version strings to keep bumping.
 
 **Production: add versions when the user says so.** When the user signals it's time for production (e.g. "ready for prod", "release this", "go live", "production deployment"):
 - Add a quoted `version` to the application. Use a version the user gives; otherwise `"1.0"` for a first release, or the next logical version if earlier ones exist. Say which version you picked.
-- Set the deployment's `application-version` to that exact version instead of `"*"`.
-- Suggest rollout control in the deployment (`deploy-to-sites`, optionally canary sites) if it isn't there yet.
-- From then on, every application change needs a new `version` and a matching `application-version` bump. Add `upgrade-from` entries for controlled upgrades. The system keeps the last 3 versions.
+- If there is a deployment, set its `application-version` to that exact version instead of `"*"`, and suggest rollout control (`deploy-to-sites`, optionally canary sites) if it isn't there yet. Don't create a deployment just because of the production switch.
+- From then on, every application change needs a new `version` (and a matching `application-version` bump in any deployment). Add `upgrade-from` entries for controlled upgrades. The system keeps the last 3 versions.
 
 Don't add `version` or pin `application-version` before that point, even when editing an existing spec, unless the user asks.
 
 ## Application deployment
+
+Only write this payload when the user asks for a deployment (see Application deployments: only on request).
 
 ```yaml
 ---
@@ -374,18 +383,19 @@ Operations: `supctl do application-deployments myapp pause|resume|redeploy|canar
 
 - [ ] Every `vault`/`secret`/`key` referenced in the app exists in the vault/secret files (names match exactly, including `${SYS_SITE}` expansions).
 - [ ] Each secret's `allow-application-access` lists every `app.service.container` that mounts it or reads it through a variable. No `"*"` unless the user asked for it.
-- [ ] Vault `distribute` covers the deployment's sites: `deployments: [<deployment name>]` matches the deployment's `name`.
+- [ ] No `application-deployment` payload unless the user asked for one.
+- [ ] Vault `distribute` covers the deployment's sites: `deployments: [<deployment name>]` matches the deployment's `name` (or the expected deployment name, noted in the README, when none was written).
 - [ ] Any `auto-cert.issuing-ca` CA exists and is distributed to the same sites.
 - [ ] Every `mounts[].volume-name` matches a service `volumes[].name`. `files[].name` matches a config-map item name or a secret key.
 - [ ] `config-map` uses `items:`. Vault volumes use `vault-secret:`.
-- [ ] Before production: no application `version`, and deployment `application-version: "*"`. For production: a quoted `version`, and `application-version` pinned to it.
+- [ ] Before production: no application `version`, and any deployment uses `application-version: "*"`. For production: a quoted `version`, and any deployment's `application-version` pinned to it.
 - [ ] `port-ranges` is a quoted string. Images have explicit tags.
 - [ ] Image references: the user's own images as `/<repo>:<tag>` (leading `/`, no registry host), Docker Hub images as `registry-1.docker.io/<repo>:<tag>` (official ones under `library/`).
 - [ ] Outbound access is granted if the app calls out. Ingress exists if it must be reached from the site LAN.
 - [ ] No real secret values in committed files.
 - [ ] Idempotent: all documents use `x-operation: replace`, contain no per-run values (dates, random values, shell substitution), no read-only fields, and re-applying unchanged files changes nothing (see Idempotency).
 - [ ] Every payload document starts with `---`, `x-path` and `x-operation`. The last `x-path` segment equals `name`, and secret paths use the right vault.
-- [ ] Payloads are in dependency order (CA → vault → secrets → app → deployment): document order in the single file, or file numbering in the per-file layout. The README shows the matching `supctl patch` command(s).
+- [ ] Payloads are in dependency order (CA → vault → secrets → app → deployment if requested): document order in the single file, or file numbering in the per-file layout. The README shows the matching `supctl patch` command(s).
 - [ ] The layout is single-file unless the user asked for separate files (or the directory already uses them).
 
 If the schema can't be confirmed (no supd tools, docs unreachable), say so and point to the matching redoc section (https://avassa-api.redoc.ly, tags `Applications`, `Application-Deployments`, `Vault`) so the user can check the fields.

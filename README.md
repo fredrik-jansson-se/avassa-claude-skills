@@ -10,7 +10,7 @@ Claude Code skills for generating Avassa payloads: application specs, applicatio
 
 ## Output
 
-The skill writes payloads in `supctl patch` format (each document carries `x-path` and `x-operation` headers). By default all payloads (TLS CA, vault, secrets, application, deployment) go in a single multi-document YAML file, applied with:
+The skill writes payloads in `supctl patch` format (each document carries `x-path` and `x-operation` headers). By default all payloads (TLS CA, vault, secrets, application, and an application deployment only when asked for) go in a single multi-document YAML file, applied with:
 
 ```sh
 supctl patch < myapp.yaml
