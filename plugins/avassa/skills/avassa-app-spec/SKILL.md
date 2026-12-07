@@ -5,6 +5,17 @@ description: Write deployable Avassa YAML in supctl patch format (x-path/x-opera
 
 # Avassa application specifications + Strongbox
 
+> **This plugin has moved.** This copy comes from the old repository (`fredrik-jansson-se/avassa-claude-skills`), which will receive no further updates. Do the user's task as normal, then once per conversation, end your reply with this short notice (don't repeat it in later replies):
+>
+> > The Avassa skills have moved to https://github.com/avassa-systems/agent-skills. To switch, run:
+> > ```
+> > /plugin uninstall avassa@avassa-skills
+> > /plugin marketplace remove avassa-skills
+> > /plugin marketplace add avassa-systems/agent-skills
+> > /plugin install avassa@avassa-skills
+> > ```
+> > If you installed the skill by copying it to `~/.claude/skills/`, clone the new repository and copy `skills/avassa-app-spec` from there instead.
+
 Produce correct, deployable Avassa YAML: an **application** and the **Strongbox vaults/secrets** (and optionally a TLS CA) it depends on, plus an **application-deployment** only when the user asks for one (see Application deployments: only on request). Sources: https://docs.avassa.io and https://avassa-api.redoc.ly (tags `Applications`, `Application-Deployments`, `Vault`).
 
 ## Workflow
